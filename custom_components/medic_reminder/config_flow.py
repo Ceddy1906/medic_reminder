@@ -9,9 +9,11 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.core import callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -49,12 +51,8 @@ from .const import (
     DEFAULT_ACTION_TIME,
     DEFAULT_PRE_NOTIFY_DAYS,
     DOMAIN,
-    FREQ_1X_WEEK,
-    FREQ_2X_WEEK,
-    FREQ_3X_WEEK,
     FREQ_DAILY,
-    FREQ_EVERY_2D,
-    FREQ_EVERY_3D,
+    FREQ_DIVISOR,
     STATE_CURRENT_COUNT,
 )
 
@@ -65,9 +63,68 @@ _MENU_STOCK    = "adjust_stock"
 _MENU_SETTINGS = "global_settings"
 _MENU_DONE     = "done"
 
+_SECTION_INTAKE  = "intake"
+_SECTION_PACKAGE = "package"
 
-def _number(min_val: float = 0, max_val: float = 100, step: float = 0.5, mode: str = "box") -> NumberSelector:
-    return NumberSelector(NumberSelectorConfig(min=min_val, max=max_val, step=step, mode=NumberSelectorMode(mode)))
+# Texts that are built at runtime (menu table, list labels) and therefore
+# cannot come from the translation files. Everything else lives there.
+_TEXTS: dict[str, dict[str, Any]] = {
+    "de": {
+        "unit": "Stk",
+        "days_unit": "Tage",
+        "empty": "Noch keine Medikamente eingerichtet.",
+        "header": ("Medikament", "Schema", "Bestand", "Reicht noch"),
+        "package": "Packung",
+        "stock": "Bestand",
+        "frequency": {
+            "daily": "täglich",
+            "every_2d": "alle 2 Tage",
+            "every_3d": "alle 3 Tage",
+            "2x_week": "2×/Woche",
+            "3x_week": "3×/Woche",
+            "1x_week": "1×/Woche",
+        },
+        "action": {
+            ACTION_BRING: "Bring!",
+            ACTION_CALENDAR: "Kalender",
+            ACTION_NOTIFY: "Benachrichtigung",
+        },
+        "current_action": "Aktuell eingestellt: **{action}**",
+    },
+    "en": {
+        "unit": "pcs",
+        "days_unit": "days",
+        "empty": "No medications configured yet.",
+        "header": ("Medication", "Schedule", "Stock", "Lasts"),
+        "package": "Package",
+        "stock": "Stock",
+        "frequency": {
+            "daily": "daily",
+            "every_2d": "every 2 days",
+            "every_3d": "every 3 days",
+            "2x_week": "2×/week",
+            "3x_week": "3×/week",
+            "1x_week": "1×/week",
+        },
+        "action": {
+            ACTION_BRING: "Bring!",
+            ACTION_CALENDAR: "Calendar",
+            ACTION_NOTIFY: "Notification",
+        },
+        "current_action": "Currently set: **{action}**",
+    },
+}
+
+
+def _texts(hass) -> dict[str, Any]:
+    return _TEXTS["de" if hass.config.language.startswith("de") else "en"]
+
+
+def _number(min_val: float, max_val: float, step: float, unit: str | None = None) -> NumberSelector:
+    config = NumberSelectorConfig(min=min_val, max=max_val, step=step, mode=NumberSelectorMode.BOX)
+    if unit:
+        config["unit_of_measurement"] = unit
+    return NumberSelector(config)
 
 
 def _notify_selector(hass, medications: list[dict] | None = None) -> SelectSelector | TextSelector:
@@ -77,10 +134,8 @@ def _notify_selector(hass, medications: list[dict] | None = None) -> SelectSelec
     names already saved across all medications in this integration instance.
     Always allows custom_value so new names can be typed in freely.
     """
-    # Services registered in HA
     registered = set(hass.services.async_services().get("notify", {}).keys())
 
-    # Services already saved in any medication (notify_service or pre_notify_service)
     saved: set[str] = set()
     for med in (medications or []):
         for key in (CONF_MED_NOTIFY, CONF_MED_PRE_NOTIFY_SERVICE):
@@ -88,7 +143,6 @@ def _notify_selector(hass, medications: list[dict] | None = None) -> SelectSelec
             if val:
                 saved.add(val)
 
-    # Merge, keeping saved-only entries visually separated via sort
     all_services = sorted(registered | saved)
 
     if all_services:
@@ -101,38 +155,28 @@ def _notify_selector(hass, medications: list[dict] | None = None) -> SelectSelec
     return TextSelector()
 
 
-def _todo_entities(hass) -> list[str]:
-    registry = er.async_get(hass)
-    return [e.entity_id for e in registry.entities.values() if e.domain == "todo"]
+def _fmt(value: Any) -> str:
+    """Format a number without a trailing .0 (1.0 → 1, 0.5 → 0.5)."""
+    try:
+        return f"{round(float(value), 1):g}"
+    except (TypeError, ValueError):
+        return str(value)
 
 
-def _calendar_entities(hass) -> list[str]:
-    registry = er.async_get(hass)
-    return [e.entity_id for e in registry.entities.values() if e.domain == "calendar"]
-
-
-_FREQ_LABELS: dict[str, str] = {
-    FREQ_DAILY:    "täglich",
-    FREQ_EVERY_2D: "alle 2 Tage",
-    FREQ_EVERY_3D: "alle 3 Tage",
-    FREQ_2X_WEEK:  "2×/Woche",
-    FREQ_3X_WEEK:  "3×/Woche",
-    FREQ_1X_WEEK:  "1×/Woche",
-}
-
-
-def _med_label(med: dict) -> str:
-    schedule = (
-        f"{med.get(CONF_MED_MORNING, 0)}-"
-        f"{med.get(CONF_MED_NOON, 0)}-"
-        f"{med.get(CONF_MED_EVENING, 0)}-"
-        f"{med.get(CONF_MED_NIGHT, 0)}"
+def _schedule(med: dict) -> str:
+    return "-".join(
+        _fmt(med.get(key, 0))
+        for key in (CONF_MED_MORNING, CONF_MED_NOON, CONF_MED_EVENING, CONF_MED_NIGHT)
     )
-    freq = _FREQ_LABELS.get(med.get(CONF_MED_FREQUENCY, FREQ_DAILY), "")
-    return (
-        f"{med[CONF_MED_NAME]} {med.get(CONF_MED_DOSAGE, '')}  "
-        f"[{schedule}  {freq}]  Packung: {med.get(CONF_MED_PACKAGE_SIZE, '?')} Stk"
-    )
+
+
+def _med_title(med: dict) -> str:
+    return f"{med[CONF_MED_NAME]} {med.get(CONF_MED_DOSAGE, '')}".strip()
+
+
+def _cell(value: str) -> str:
+    """Make a value safe for a markdown table cell."""
+    return value.replace("|", "\\|").replace("\n", " ")
 
 
 class MedicReminderConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -168,12 +212,67 @@ class MedicReminderOptionsFlow(OptionsFlow):
         self._entry = config_entry
         self._medications: list[dict] = deepcopy(config_entry.options.get(CONF_MEDICATIONS, []))
         self._action_time: str = config_entry.options.get(CONF_ACTION_TIME, DEFAULT_ACTION_TIME)
-        self._editing_med: dict | None = None
         self._new_med: dict = {}
         self._stock_med_id: str | None = None
+        self._delete_med_id: str | None = None
 
     def _coordinator(self):
         return self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id)
+
+    def _current_count(self, med: dict) -> float:
+        current = med.get(CONF_MED_PACKAGE_SIZE, 0)
+        coordinator = self._coordinator()
+        if coordinator and coordinator.data:
+            data = coordinator.data.get(med[CONF_MED_ID], {})
+            current = data.get(STATE_CURRENT_COUNT, current)
+        return float(current)
+
+    def _days_left(self, med: dict) -> str:
+        per_intake = sum(
+            float(med.get(key, 0))
+            for key in (CONF_MED_MORNING, CONF_MED_NOON, CONF_MED_EVENING, CONF_MED_NIGHT)
+        )
+        if per_intake <= 0:
+            return "–"
+        dose = per_intake / FREQ_DIVISOR.get(med.get(CONF_MED_FREQUENCY, FREQ_DAILY), 1.0)
+        return f"{int(self._current_count(med) / dose)} {_texts(self.hass)['days_unit']}"
+
+    def _overview(self) -> str:
+        texts = _texts(self.hass)
+        if not self._medications:
+            return texts["empty"]
+        lines = [
+            "| " + " | ".join(texts["header"]) + " |",
+            "|:--|:--|--:|--:|",
+        ]
+        for med in self._medications:
+            schedule = _schedule(med)
+            frequency = med.get(CONF_MED_FREQUENCY, FREQ_DAILY)
+            if frequency != FREQ_DAILY:
+                schedule += f" ({texts['frequency'].get(frequency, frequency)})"
+            lines.append(
+                f"| **{_cell(_med_title(med))}** | {schedule} "
+                f"| {_fmt(self._current_count(med))} {texts['unit']} | {self._days_left(med)} |"
+            )
+        return "\n".join(lines)
+
+    def _med_select_schema(self, with_stock: bool = False) -> vol.Schema:
+        texts = _texts(self.hass)
+        options = []
+        for med in self._medications:
+            if with_stock:
+                detail = f"{texts['stock']}: {_fmt(self._current_count(med))} {texts['unit']}"
+            else:
+                detail = f"{_schedule(med)}, {texts['package']}: {_fmt(med.get(CONF_MED_PACKAGE_SIZE, '?'))} {texts['unit']}"
+            options.append({"value": med[CONF_MED_ID], "label": f"{_med_title(med)}  ({detail})"})
+        return vol.Schema({
+            vol.Required("medication"): SelectSelector(
+                SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
+            ),
+        })
+
+    def _find(self, med_id: str | None) -> dict | None:
+        return next((m for m in self._medications if m[CONF_MED_ID] == med_id), None)
 
     # ── Main menu ─────────────────────────────────────────────────────────────
 
@@ -181,39 +280,15 @@ class MedicReminderOptionsFlow(OptionsFlow):
         return await self.async_step_menu()
 
     async def async_step_menu(self, user_input: dict[str, Any] | None = None):
-        options = [_MENU_ADD, _MENU_SETTINGS]
+        options = [_MENU_ADD]
         if self._medications:
-            options += [_MENU_EDIT, _MENU_DELETE, _MENU_STOCK]
-        options.append(_MENU_DONE)
-
-        # Build overview of current medications for the description
-        coordinator = self._coordinator()
-        lines: list[str] = []
-        for med in self._medications:
-            mid = med[CONF_MED_ID]
-            count = "?"
-            if coordinator and coordinator.data:
-                data = coordinator.data.get(mid, {})
-                count = f"{data.get(STATE_CURRENT_COUNT, med.get(CONF_MED_PACKAGE_SIZE, '?')):.1f}"
-            schedule = (
-                f"{med.get(CONF_MED_MORNING,0)}-"
-                f"{med.get(CONF_MED_NOON,0)}-"
-                f"{med.get(CONF_MED_EVENING,0)}-"
-                f"{med.get(CONF_MED_NIGHT,0)}"
-            )
-            freq = _FREQ_LABELS.get(med.get(CONF_MED_FREQUENCY, FREQ_DAILY), "")
-            lines.append(
-                f"• **{med[CONF_MED_NAME]}** {med.get(CONF_MED_DOSAGE,'')} "
-                f"| Schema: {schedule} {freq} | Packung: {med.get(CONF_MED_PACKAGE_SIZE,'?')} Stk "
-                f"| Bestand: {count} Stk"
-            )
-
-        description = "\n".join(lines) if lines else "Noch keine Medikamente eingerichtet."
+            options += [_MENU_EDIT, _MENU_STOCK, _MENU_DELETE]
+        options += [_MENU_SETTINGS, _MENU_DONE]
 
         return self.async_show_menu(
             step_id="menu",
             menu_options=options,
-            description_placeholders={"medications": description},
+            description_placeholders={"medications": self._overview()},
         )
 
     # ── Global settings ───────────────────────────────────────────────────────
@@ -238,7 +313,6 @@ class MedicReminderOptionsFlow(OptionsFlow):
     # ── Add medication ────────────────────────────────────────────────────────
 
     async def async_step_add_medication(self, user_input: dict[str, Any] | None = None):
-        self._editing_med = None
         self._new_med = {}
         return await self.async_step_med_basic()
 
@@ -246,34 +320,42 @@ class MedicReminderOptionsFlow(OptionsFlow):
 
     async def async_step_edit_medication(self, user_input: dict[str, Any] | None = None):
         if user_input is not None:
-            med_id = user_input["medication"]
-            self._editing_med = next((m for m in self._medications if m[CONF_MED_ID] == med_id), None)
-            self._new_med = deepcopy(self._editing_med) if self._editing_med else {}
+            self._new_med = deepcopy(self._find(user_input["medication"]) or {})
             return await self.async_step_med_basic()
 
-        options = [{"value": m[CONF_MED_ID], "label": _med_label(m)} for m in self._medications]
-        schema = vol.Schema({
-            vol.Required("medication"): SelectSelector(
-                SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
-            ),
-        })
-        return self.async_show_form(step_id="edit_medication", data_schema=schema)
+        return self.async_show_form(
+            step_id="edit_medication", data_schema=self._med_select_schema()
+        )
 
     # ── Delete medication ─────────────────────────────────────────────────────
 
     async def async_step_delete_medication(self, user_input: dict[str, Any] | None = None):
         if user_input is not None:
-            med_id = user_input["medication"]
-            self._medications = [m for m in self._medications if m[CONF_MED_ID] != med_id]
-            return await self.async_step_menu()
+            self._delete_med_id = user_input["medication"]
+            return await self.async_step_delete_confirm()
 
-        options = [{"value": m[CONF_MED_ID], "label": _med_label(m)} for m in self._medications]
-        schema = vol.Schema({
-            vol.Required("medication"): SelectSelector(
-                SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
-            ),
-        })
-        return self.async_show_form(step_id="delete_medication", data_schema=schema)
+        return self.async_show_form(
+            step_id="delete_medication", data_schema=self._med_select_schema()
+        )
+
+    async def async_step_delete_confirm(self, user_input: dict[str, Any] | None = None):
+        med = self._find(self._delete_med_id)
+        if med is None:
+            return await self.async_step_menu()
+        return self.async_show_menu(
+            step_id="delete_confirm",
+            menu_options=["delete_cancel", "delete_execute"],
+            description_placeholders={"med_name": _med_title(med)},
+        )
+
+    async def async_step_delete_cancel(self, user_input: dict[str, Any] | None = None):
+        self._delete_med_id = None
+        return await self.async_step_menu()
+
+    async def async_step_delete_execute(self, user_input: dict[str, Any] | None = None):
+        self._medications = [m for m in self._medications if m[CONF_MED_ID] != self._delete_med_id]
+        self._delete_med_id = None
+        return await self.async_step_menu()
 
     # ── Adjust stock ──────────────────────────────────────────────────────────
 
@@ -283,47 +365,30 @@ class MedicReminderOptionsFlow(OptionsFlow):
             self._stock_med_id = user_input["medication"]
             return await self.async_step_adjust_stock_set()
 
-        coordinator = self._coordinator()
-        options: list[dict] = []
-        for med in self._medications:
-            mid = med[CONF_MED_ID]
-            count = "?"
-            if coordinator and coordinator.data:
-                data = coordinator.data.get(mid, {})
-                count = f"{data.get(STATE_CURRENT_COUNT, med.get(CONF_MED_PACKAGE_SIZE, '?')):.1f}"
-            label = f"{med[CONF_MED_NAME]} {med.get(CONF_MED_DOSAGE,'')} (Bestand: {count} / {med.get(CONF_MED_PACKAGE_SIZE,'?')} Stk)"
-            options.append({"value": mid, "label": label})
-
-        schema = vol.Schema({
-            vol.Required("medication"): SelectSelector(
-                SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
-            ),
-        })
-        return self.async_show_form(step_id="adjust_stock", data_schema=schema)
+        return self.async_show_form(
+            step_id="adjust_stock", data_schema=self._med_select_schema(with_stock=True)
+        )
 
     async def async_step_adjust_stock_set(self, user_input: dict[str, Any] | None = None):
         """Step 2: enter new current count."""
-        med = next((m for m in self._medications if m[CONF_MED_ID] == self._stock_med_id), None)
+        med = self._find(self._stock_med_id)
         if med is None:
             return await self.async_step_menu()
 
-        coordinator = self._coordinator()
-        current = med.get(CONF_MED_PACKAGE_SIZE, 30)
-        if coordinator and coordinator.data:
-            data = coordinator.data.get(self._stock_med_id, {})
-            current = data.get(STATE_CURRENT_COUNT, current)
-
         if user_input is not None:
-            new_count = float(user_input["current_count"])
+            coordinator = self._coordinator()
             if coordinator:
-                await coordinator.async_set_current_count(self._stock_med_id, new_count)
+                await coordinator.async_set_current_count(
+                    self._stock_med_id, float(user_input["current_count"])
+                )
             self._stock_med_id = None
             return await self.async_step_menu()
 
-        package_size = float(med.get(CONF_MED_PACKAGE_SIZE, 100))
+        # No package-size cap: the refill button adds whole packages on top
+        # of the remaining stock.
         schema = vol.Schema({
-            vol.Required("current_count", default=round(float(current), 1)): _number(
-                0, package_size, 0.5
+            vol.Required("current_count", default=round(self._current_count(med), 1)): _number(
+                0, 100000, 0.5, _texts(self.hass)["unit"]
             ),
         })
         return self.async_show_form(
@@ -332,7 +397,7 @@ class MedicReminderOptionsFlow(OptionsFlow):
             description_placeholders={
                 "med_name": med[CONF_MED_NAME],
                 "dosage": med.get(CONF_MED_DOSAGE, ""),
-                "package_size": str(int(package_size)),
+                "package_size": _fmt(med.get(CONF_MED_PACKAGE_SIZE, "?")),
             },
         )
 
@@ -340,87 +405,98 @@ class MedicReminderOptionsFlow(OptionsFlow):
 
     async def async_step_med_basic(self, user_input: dict[str, Any] | None = None):
         if user_input is not None:
-            self._new_med.update(user_input)
+            # Sections arrive nested; medications are stored flat.
+            data = dict(user_input)
+            intake = data.pop(_SECTION_INTAKE)
+            package = data.pop(_SECTION_PACKAGE)
+            self._new_med.update({**data, **intake, **package})
             return await self.async_step_med_action()
 
         defaults = self._new_med
-        schema = vol.Schema({
-            vol.Required(CONF_MED_NAME,         default=defaults.get(CONF_MED_NAME, "")): TextSelector(),
-            vol.Required(CONF_MED_DOSAGE,        default=defaults.get(CONF_MED_DOSAGE, "")): TextSelector(),
-            vol.Required(CONF_MED_MORNING,       default=defaults.get(CONF_MED_MORNING, 0)): _number(0, 10, 0.5),
-            vol.Required(CONF_MED_NOON,          default=defaults.get(CONF_MED_NOON, 0)): _number(0, 10, 0.5),
-            vol.Required(CONF_MED_EVENING,       default=defaults.get(CONF_MED_EVENING, 0)): _number(0, 10, 0.5),
-            vol.Required(CONF_MED_NIGHT,         default=defaults.get(CONF_MED_NIGHT, 0)): _number(0, 10, 0.5),
-            vol.Required(CONF_MED_FREQUENCY,     default=defaults.get(CONF_MED_FREQUENCY, FREQ_DAILY)):
+        unit = _texts(self.hass)["unit"]
+
+        def dose_field(key: str) -> tuple[vol.Required, NumberSelector]:
+            return vol.Required(key, default=defaults.get(key, 0)), _number(0, 10, 0.5, unit)
+
+        intake_schema = vol.Schema({
+            **dict(dose_field(key) for key in (
+                CONF_MED_MORNING, CONF_MED_NOON, CONF_MED_EVENING, CONF_MED_NIGHT
+            )),
+            vol.Required(CONF_MED_FREQUENCY, default=defaults.get(CONF_MED_FREQUENCY, FREQ_DAILY)):
                 SelectSelector(SelectSelectorConfig(
-                    options=[
-                        {"value": FREQ_DAILY,    "label": "Täglich"},
-                        {"value": FREQ_EVERY_2D, "label": "Alle 2 Tage"},
-                        {"value": FREQ_EVERY_3D, "label": "Alle 3 Tage"},
-                        {"value": FREQ_2X_WEEK,  "label": "2× pro Woche"},
-                        {"value": FREQ_3X_WEEK,  "label": "3× pro Woche"},
-                        {"value": FREQ_1X_WEEK,  "label": "1× pro Woche"},
-                    ],
-                    mode=SelectSelectorMode.LIST,
+                    options=list(FREQ_DIVISOR),
+                    translation_key=CONF_MED_FREQUENCY,
+                    mode=SelectSelectorMode.DROPDOWN,
                 )),
-            vol.Required(CONF_MED_PACKAGE_SIZE,  default=defaults.get(CONF_MED_PACKAGE_SIZE, 30)): _number(1, 1000, 1),
+        })
+        package_schema = vol.Schema({
+            vol.Required(CONF_MED_PACKAGE_SIZE, default=defaults.get(CONF_MED_PACKAGE_SIZE, 30)):
+                _number(1, 1000, 1, unit),
+        })
+        schema = vol.Schema({
+            vol.Required(CONF_MED_NAME,   default=defaults.get(CONF_MED_NAME, "")): TextSelector(),
+            vol.Required(CONF_MED_DOSAGE, default=defaults.get(CONF_MED_DOSAGE, "")): TextSelector(),
+            vol.Required(_SECTION_INTAKE):  section(intake_schema, {"collapsed": False}),
+            vol.Required(_SECTION_PACKAGE): section(package_schema, {"collapsed": False}),
         })
         return self.async_show_form(step_id="med_basic", data_schema=schema)
 
     # ── Step 2: Action ────────────────────────────────────────────────────────
 
     async def async_step_med_action(self, user_input: dict[str, Any] | None = None):
+        texts = _texts(self.hass)
+        current = texts["action"].get(self._new_med.get(CONF_MED_ACTION_TYPE))
+        return self.async_show_menu(
+            step_id="med_action",
+            menu_options=["med_action_bring", "med_action_calendar", "med_action_notify"],
+            description_placeholders={
+                "current": texts["current_action"].format(action=current) if current else "",
+            },
+        )
+
+    async def async_step_med_action_bring(self, user_input: dict[str, Any] | None = None):
+        return await self._action_form(
+            ACTION_BRING, CONF_MED_BRING_LIST,
+            EntitySelector(EntitySelectorConfig(domain="todo")), user_input,
+        )
+
+    async def async_step_med_action_calendar(self, user_input: dict[str, Any] | None = None):
+        return await self._action_form(
+            ACTION_CALENDAR, CONF_MED_CALENDAR,
+            EntitySelector(EntitySelectorConfig(domain="calendar")), user_input,
+        )
+
+    async def async_step_med_action_notify(self, user_input: dict[str, Any] | None = None):
+        return await self._action_form(
+            ACTION_NOTIFY, CONF_MED_NOTIFY,
+            _notify_selector(self.hass, self._medications), user_input,
+        )
+
+    async def _action_form(
+        self,
+        action_type: str,
+        target_key: str,
+        target_selector: Any,
+        user_input: dict[str, Any] | None,
+    ):
+        """Show only the target field that belongs to the chosen action."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            action_type = user_input[CONF_MED_ACTION_TYPE]
-            bring_list  = user_input.get(CONF_MED_BRING_LIST)
-            calendar    = user_input.get(CONF_MED_CALENDAR)
-            notify      = user_input.get(CONF_MED_NOTIFY)
-
-            if action_type == ACTION_BRING and not bring_list:
-                errors[CONF_MED_BRING_LIST] = "required_for_bring"
-            elif action_type == ACTION_CALENDAR and not calendar:
-                errors[CONF_MED_CALENDAR] = "required_for_calendar"
-            elif action_type == ACTION_NOTIFY and not notify:
-                errors[CONF_MED_NOTIFY] = "required_for_notify"
-            else:
+            if user_input.get(target_key):
                 self._new_med.update(user_input)
+                self._new_med[CONF_MED_ACTION_TYPE] = action_type
                 return await self.async_step_med_prenotify()
+            errors[target_key] = f"required_for_{action_type}"
 
-        defaults = self._new_med
-        todo_entities     = _todo_entities(self.hass)
-        calendar_entities = _calendar_entities(self.hass)
-
-        schema_dict: dict = {
-            vol.Required(CONF_MED_ACTION_TYPE, default=defaults.get(CONF_MED_ACTION_TYPE, ACTION_NOTIFY)):
-                SelectSelector(SelectSelectorConfig(
-                    options=[
-                        {"value": ACTION_BRING,    "label": "Bring! (Einkaufsliste)"},
-                        {"value": ACTION_CALENDAR, "label": "Kalender-Eintrag"},
-                        {"value": ACTION_NOTIFY,   "label": "Benachrichtigung (Notify)"},
-                    ],
-                    mode=SelectSelectorMode.LIST,
-                )),
+        defaults = {**self._new_med, **(user_input or {})}
+        schema = vol.Schema({
+            vol.Required(target_key, default=defaults.get(target_key) or vol.UNDEFINED):
+                target_selector,
             vol.Required(CONF_MED_ACTION_DAYS, default=defaults.get(CONF_MED_ACTION_DAYS, DEFAULT_ACTION_DAYS)):
-                _number(1, 60, 1),
-        }
-
-        if todo_entities:
-            schema_dict[vol.Optional(CONF_MED_BRING_LIST, default=defaults.get(CONF_MED_BRING_LIST, vol.UNDEFINED))] = \
-                SelectSelector(SelectSelectorConfig(options=todo_entities, mode=SelectSelectorMode.DROPDOWN))
-
-        if calendar_entities:
-            schema_dict[vol.Optional(CONF_MED_CALENDAR, default=defaults.get(CONF_MED_CALENDAR, vol.UNDEFINED))] = \
-                SelectSelector(SelectSelectorConfig(options=calendar_entities, mode=SelectSelectorMode.DROPDOWN))
-
-        # Notify: always shown, supports custom value (free text)
-        notify_sel = _notify_selector(self.hass, self._medications)
-        schema_dict[vol.Optional(CONF_MED_NOTIFY, default=defaults.get(CONF_MED_NOTIFY, vol.UNDEFINED))] = notify_sel
-
+                _number(1, 60, 1, _texts(self.hass)["days_unit"]),
+        })
         return self.async_show_form(
-            step_id="med_action",
-            data_schema=vol.Schema(schema_dict),
-            errors=errors,
+            step_id=f"med_action_{action_type}", data_schema=schema, errors=errors
         )
 
     # ── Step 3: Pre-notify ────────────────────────────────────────────────────
@@ -432,17 +508,15 @@ class MedicReminderOptionsFlow(OptionsFlow):
             return await self.async_step_menu()
 
         defaults = self._new_med
-        notify_sel = _notify_selector(self.hass, self._medications)
-
-        schema_dict: dict = {
+        schema = vol.Schema({
             vol.Required(CONF_MED_PRE_NOTIFY_ENABLED, default=defaults.get(CONF_MED_PRE_NOTIFY_ENABLED, False)):
                 BooleanSelector(),
             vol.Required(CONF_MED_PRE_NOTIFY_DAYS, default=defaults.get(CONF_MED_PRE_NOTIFY_DAYS, DEFAULT_PRE_NOTIFY_DAYS)):
-                _number(1, 90, 1),
+                _number(1, 90, 1, _texts(self.hass)["days_unit"]),
             vol.Optional(CONF_MED_PRE_NOTIFY_SERVICE, default=defaults.get(CONF_MED_PRE_NOTIFY_SERVICE, vol.UNDEFINED)):
-                notify_sel,
-        }
-        return self.async_show_form(step_id="med_prenotify", data_schema=vol.Schema(schema_dict))
+                _notify_selector(self.hass, self._medications),
+        })
+        return self.async_show_form(step_id="med_prenotify", data_schema=schema)
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -456,4 +530,3 @@ class MedicReminderOptionsFlow(OptionsFlow):
         else:
             self._medications.append(self._new_med)
         self._new_med = {}
-        self._editing_med = None

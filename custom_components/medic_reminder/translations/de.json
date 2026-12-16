@@ -14,17 +14,22 @@
     }
   },
   "options": {
+    "error": {
+      "required_for_bring": "Bitte eine Liste auswählen.",
+      "required_for_calendar": "Bitte einen Kalender auswählen.",
+      "required_for_notify": "Bitte einen Notify-Dienst auswählen."
+    },
     "step": {
       "menu": {
         "title": "Medic Reminder – Einstellungen",
-        "description": "Aktuelle Medikamente:\n{medications}",
+        "description": "{medications}",
         "menu_options": {
-          "add_medication": "Medikament hinzufügen",
-          "edit_medication": "Medikament bearbeiten",
-          "delete_medication": "Medikament löschen",
-          "adjust_stock": "Bestand anpassen",
-          "global_settings": "Globale Einstellungen",
-          "done": "Fertig"
+          "add_medication": "➕ Medikament hinzufügen",
+          "edit_medication": "✏️ Medikament bearbeiten",
+          "adjust_stock": "📦 Bestand anpassen",
+          "delete_medication": "🗑️ Medikament löschen",
+          "global_settings": "⚙️ Globale Einstellungen",
+          "done": "✅ Speichern und schließen"
         }
       },
       "global_settings": {
@@ -34,7 +39,7 @@
         }
       },
       "edit_medication": {
-        "title": "Medikament bearbeiten – Auswahl",
+        "title": "Medikament bearbeiten",
         "data": {
           "medication": "Medikament"
         }
@@ -45,35 +50,83 @@
           "medication": "Medikament"
         }
       },
+      "delete_confirm": {
+        "title": "Wirklich löschen?",
+        "description": "**{med_name}** wird beim Speichern samt Sensoren und Button entfernt.",
+        "menu_options": {
+          "delete_cancel": "Abbrechen",
+          "delete_execute": "🗑️ Löschen"
+        }
+      },
       "med_basic": {
-        "title": "Medikament – Grunddaten",
+        "title": "Medikament",
         "data": {
           "name": "Name",
-          "dosage": "Dosierung (z.B. 10mg, 500mg, 1 Stk)",
-          "morning": "Morgens",
-          "noon": "Mittags",
-          "evening": "Abends",
-          "night": "Nachts",
-          "frequency": "Einnahmefrequenz",
-          "package_size": "Packungsgröße (Stück)"
+          "dosage": "Dosierung"
+        },
+        "data_description": {
+          "dosage": "z. B. 10 mg oder 500 mg"
+        },
+        "sections": {
+          "intake": {
+            "name": "Einnahme",
+            "data": {
+              "morning": "Morgens",
+              "noon": "Mittags",
+              "evening": "Abends",
+              "night": "Nachts",
+              "frequency": "Häufigkeit"
+            }
+          },
+          "package": {
+            "name": "Packung",
+            "data": {
+              "package_size": "Packungsgröße"
+            }
+          }
         }
       },
       "med_action": {
-        "title": "Medikament – Aktion",
-        "description": "Wähle, welche Aktion ausgelöst werden soll, wenn der Vorrat zur Neige geht. Fülle nur das Feld aus, das zur gewählten Aktion passt.",
+        "title": "Was soll passieren, wenn der Vorrat knapp wird?",
+        "description": "{current}",
+        "menu_options": {
+          "med_action_bring": "🛒 Auf die Bring!-Liste setzen",
+          "med_action_calendar": "📅 Kalendereintrag anlegen",
+          "med_action_notify": "🔔 Benachrichtigung senden"
+        }
+      },
+      "med_action_bring": {
+        "title": "Bring!-Liste",
         "data": {
-          "action_type": "Aktion",
-          "action_days_before": "Tage vor Leerung",
-          "bring_list_entity": "Bring!-Liste (Todo-Entität)",
-          "calendar_entity": "Kalender",
-          "notify_service": "Notify-Dienst"
+          "bring_list_entity": "Liste",
+          "action_days_before": "Vorlauf"
         },
         "data_description": {
-          "action_days_before": "Wie viele Tage vor dem errechneten Leerungsdatum soll die Aktion ausgelöst werden?"
+          "action_days_before": "So viele Tage bevor der Vorrat leer ist, kommt das Medikament auf die Liste."
+        }
+      },
+      "med_action_calendar": {
+        "title": "Kalendereintrag",
+        "data": {
+          "calendar_entity": "Kalender",
+          "action_days_before": "Vorlauf"
+        },
+        "data_description": {
+          "action_days_before": "So viele Tage bevor der Vorrat leer ist, wird der Termin angelegt."
+        }
+      },
+      "med_action_notify": {
+        "title": "Benachrichtigung",
+        "data": {
+          "notify_service": "Senden an",
+          "action_days_before": "Vorlauf"
+        },
+        "data_description": {
+          "action_days_before": "So viele Tage bevor der Vorrat leer ist, wird die Benachrichtigung gesendet."
         }
       },
       "adjust_stock": {
-        "title": "Bestand anpassen – Medikament wählen",
+        "title": "Bestand anpassen",
         "data": {
           "medication": "Medikament"
         }
@@ -82,17 +135,29 @@
         "title": "Bestand anpassen – {med_name} {dosage}",
         "description": "Packungsgröße: {package_size} Stück. Gib den aktuellen Vorrat ein.",
         "data": {
-          "current_count": "Aktueller Bestand (Stück)"
+          "current_count": "Aktueller Bestand"
         }
       },
       "med_prenotify": {
-        "title": "Medikament – Vorab-Benachrichtigung",
-        "description": "Optionale, separate Vorab-Benachrichtigung vor der Hauptaktion.",
+        "title": "Vorwarnung",
+        "description": "Optional: eine zusätzliche, frühere Benachrichtigung vor der eigentlichen Aktion.",
         "data": {
-          "pre_notify_enabled": "Vorab-Benachrichtigung aktivieren",
-          "pre_notify_days": "Tage vor Leerung (Vorab-Notify)",
-          "pre_notify_service": "Notify-Dienst für Vorab-Info"
+          "pre_notify_enabled": "Vorwarnung aktivieren",
+          "pre_notify_days": "Vorlauf",
+          "pre_notify_service": "Senden an"
         }
+      }
+    }
+  },
+  "selector": {
+    "frequency": {
+      "options": {
+        "daily": "Täglich",
+        "every_2d": "Alle 2 Tage",
+        "every_3d": "Alle 3 Tage",
+        "2x_week": "2× pro Woche",
+        "3x_week": "3× pro Woche",
+        "1x_week": "1× pro Woche"
       }
     }
   }

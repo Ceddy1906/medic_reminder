@@ -14,17 +14,22 @@
     }
   },
   "options": {
+    "error": {
+      "required_for_bring": "Please choose a list.",
+      "required_for_calendar": "Please choose a calendar.",
+      "required_for_notify": "Please choose a notify service."
+    },
     "step": {
       "menu": {
         "title": "Medic Reminder – Settings",
-        "description": "Current medications:\n{medications}",
+        "description": "{medications}",
         "menu_options": {
-          "add_medication": "Add medication",
-          "edit_medication": "Edit medication",
-          "delete_medication": "Delete medication",
-          "adjust_stock": "Adjust stock",
-          "global_settings": "Global settings",
-          "done": "Done"
+          "add_medication": "➕ Add medication",
+          "edit_medication": "✏️ Edit medication",
+          "adjust_stock": "📦 Adjust stock",
+          "delete_medication": "🗑️ Delete medication",
+          "global_settings": "⚙️ Global settings",
+          "done": "✅ Save and close"
         }
       },
       "global_settings": {
@@ -34,7 +39,7 @@
         }
       },
       "edit_medication": {
-        "title": "Edit medication – select",
+        "title": "Edit medication",
         "data": {
           "medication": "Medication"
         }
@@ -45,35 +50,83 @@
           "medication": "Medication"
         }
       },
+      "delete_confirm": {
+        "title": "Really delete?",
+        "description": "**{med_name}** will be removed on save, including its sensors and button.",
+        "menu_options": {
+          "delete_cancel": "Cancel",
+          "delete_execute": "🗑️ Delete"
+        }
+      },
       "med_basic": {
-        "title": "Medication – Basic info",
+        "title": "Medication",
         "data": {
           "name": "Name",
-          "dosage": "Dosage (e.g. 10mg, 500mg, 1 tablet)",
-          "morning": "Morning",
-          "noon": "Noon",
-          "evening": "Evening",
-          "night": "Night",
-          "frequency": "Intake frequency",
-          "package_size": "Package size (pieces)"
+          "dosage": "Dosage"
+        },
+        "data_description": {
+          "dosage": "e.g. 10 mg or 500 mg"
+        },
+        "sections": {
+          "intake": {
+            "name": "Intake",
+            "data": {
+              "morning": "Morning",
+              "noon": "Noon",
+              "evening": "Evening",
+              "night": "Night",
+              "frequency": "Frequency"
+            }
+          },
+          "package": {
+            "name": "Package",
+            "data": {
+              "package_size": "Package size"
+            }
+          }
         }
       },
       "med_action": {
-        "title": "Medication – Action",
-        "description": "Choose which action to trigger when supply runs low. Only fill in the field matching your chosen action.",
+        "title": "What should happen when supply runs low?",
+        "description": "{current}",
+        "menu_options": {
+          "med_action_bring": "🛒 Add to Bring! list",
+          "med_action_calendar": "📅 Create calendar event",
+          "med_action_notify": "🔔 Send notification"
+        }
+      },
+      "med_action_bring": {
+        "title": "Bring! list",
         "data": {
-          "action_type": "Action",
-          "action_days_before": "Days before empty",
-          "bring_list_entity": "Bring! list (todo entity)",
-          "calendar_entity": "Calendar",
-          "notify_service": "Notify service"
+          "bring_list_entity": "List",
+          "action_days_before": "Lead time"
         },
         "data_description": {
-          "action_days_before": "How many days before the projected empty date should the action be triggered?"
+          "action_days_before": "The medication is added to the list this many days before the stock runs out."
+        }
+      },
+      "med_action_calendar": {
+        "title": "Calendar event",
+        "data": {
+          "calendar_entity": "Calendar",
+          "action_days_before": "Lead time"
+        },
+        "data_description": {
+          "action_days_before": "The event is created this many days before the stock runs out."
+        }
+      },
+      "med_action_notify": {
+        "title": "Notification",
+        "data": {
+          "notify_service": "Send to",
+          "action_days_before": "Lead time"
+        },
+        "data_description": {
+          "action_days_before": "The notification is sent this many days before the stock runs out."
         }
       },
       "adjust_stock": {
-        "title": "Adjust stock – select medication",
+        "title": "Adjust stock",
         "data": {
           "medication": "Medication"
         }
@@ -82,17 +135,29 @@
         "title": "Adjust stock – {med_name} {dosage}",
         "description": "Package size: {package_size} pieces. Enter the current stock.",
         "data": {
-          "current_count": "Current stock (pieces)"
+          "current_count": "Current stock"
         }
       },
       "med_prenotify": {
-        "title": "Medication – Pre-notification",
-        "description": "Optional separate early warning notification before the main action.",
+        "title": "Early warning",
+        "description": "Optional: an additional, earlier notification before the actual action.",
         "data": {
-          "pre_notify_enabled": "Enable pre-notification",
-          "pre_notify_days": "Days before empty (pre-notify)",
-          "pre_notify_service": "Notify service for pre-notification"
+          "pre_notify_enabled": "Enable early warning",
+          "pre_notify_days": "Lead time",
+          "pre_notify_service": "Send to"
         }
+      }
+    }
+  },
+  "selector": {
+    "frequency": {
+      "options": {
+        "daily": "Daily",
+        "every_2d": "Every 2 days",
+        "every_3d": "Every 3 days",
+        "2x_week": "Twice a week",
+        "3x_week": "Three times a week",
+        "1x_week": "Once a week"
       }
     }
   }

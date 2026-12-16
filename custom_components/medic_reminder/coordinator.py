@@ -122,8 +122,10 @@ class MedicReminderCoordinator(DataUpdateCoordinator):
     def _schedule_daily_job(self) -> None:
         action_time = self.config_entry.options.get(CONF_ACTION_TIME, "08:00")
         try:
-            hour, minute = (int(x) for x in action_time.split(":"))
-        except (ValueError, AttributeError):
+            # TimeSelector stores "HH:MM:SS", older entries may hold "HH:MM"
+            parts = action_time.split(":")
+            hour, minute = int(parts[0]), int(parts[1])
+        except (ValueError, IndexError, AttributeError):
             hour, minute = 8, 0
 
         @callback
@@ -182,8 +184,10 @@ class MedicReminderCoordinator(DataUpdateCoordinator):
             if med_name_lower not in active_names:
                 state = self._med_states.setdefault(mid, {})
                 if state.get(STATE_ACTION_TRIGGERED, False):
-                    _LOGGER.info("Medication %s removed from Bring! list, resetting counter", med[CONF_MED_NAME])
-                    state[STATE_CURRENT_COUNT] = float(med[CONF_MED_PACKAGE_SIZE])
+                    _LOGGER.info("Medication %s removed from Bring! list, adding one package", med[CONF_MED_NAME])
+                    state[STATE_CURRENT_COUNT] = float(state.get(STATE_CURRENT_COUNT, 0)) + float(
+                        med[CONF_MED_PACKAGE_SIZE]
+                    )
                     state[STATE_ACTION_TRIGGERED] = False
                     state[STATE_PRE_NOTIFY_TRIGGERED] = False
                     changed = True
@@ -335,20 +339,3 @@ class MedicReminderCoordinator(DataUpdateCoordinator):
         state[STATE_PRE_NOTIFY_TRIGGERED] = False
         await self._save_state()
         await self.async_refresh()
-
-    def on_options_updated(self) -> None:
-        for unsub in self._unsub_time + self._unsub_todo:
-            unsub()
-        self._unsub_time.clear()
-        self._unsub_todo.clear()
-        for med in self.medications:
-            mid = med[CONF_MED_ID]
-            if mid not in self._med_states:
-                self._med_states[mid] = {
-                    STATE_CURRENT_COUNT: float(med[CONF_MED_PACKAGE_SIZE]),
-                    STATE_ACTION_TRIGGERED: False,
-                    STATE_PRE_NOTIFY_TRIGGERED: False,
-                }
-        self._schedule_daily_job()
-        self._subscribe_todo_listeners()
-        self.hass.async_create_task(self.async_refresh())
