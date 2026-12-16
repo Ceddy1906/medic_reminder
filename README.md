@@ -19,7 +19,7 @@ Eine Home Assistant Integration zur Verwaltung von Medikamentenplänen mit autom
 ## Installation via HACS
 
 1. HACS → Integrationen → Drei-Punkte-Menü → **Benutzerdefiniertes Repository**
-2. URL: `https://github.com/MarcMann/medic_reminder` · Kategorie: **Integration**
+2. URL: `https://github.com/Ceddy1906/medic_reminder` · Kategorie: **Integration**
 3. Integration installieren und Home Assistant neu starten
 4. Einstellungen → Geräte & Dienste → **Medic Reminder hinzufügen**
 
