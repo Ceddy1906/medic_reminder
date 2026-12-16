@@ -29,7 +29,7 @@
           "adjust_stock": "📦 Bestand anpassen",
           "delete_medication": "🗑️ Medikament löschen",
           "global_settings": "⚙️ Globale Einstellungen",
-          "done": "✅ Speichern und schließen"
+          "done": "✅ Schließen"
         }
       },
       "global_settings": {
@@ -52,7 +52,7 @@
       },
       "delete_confirm": {
         "title": "Wirklich löschen?",
-        "description": "**{med_name}** wird beim Speichern samt Sensoren und Button entfernt.",
+        "description": "**{med_name}** wird sofort samt Sensoren und Button entfernt.",
         "menu_options": {
           "delete_cancel": "Abbrechen",
           "delete_execute": "🗑️ Löschen"

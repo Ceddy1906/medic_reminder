@@ -29,7 +29,7 @@
           "adjust_stock": "📦 Adjust stock",
           "delete_medication": "🗑️ Delete medication",
           "global_settings": "⚙️ Global settings",
-          "done": "✅ Save and close"
+          "done": "✅ Close"
         }
       },
       "global_settings": {
@@ -52,7 +52,7 @@
       },
       "delete_confirm": {
         "title": "Really delete?",
-        "description": "**{med_name}** will be removed on save, including its sensors and button.",
+        "description": "**{med_name}** will be removed immediately, including its sensors and button.",
         "menu_options": {
           "delete_cancel": "Cancel",
           "delete_execute": "🗑️ Delete"

@@ -271,6 +271,20 @@ class MedicReminderOptionsFlow(OptionsFlow):
             ),
         })
 
+    def _options(self) -> dict[str, Any]:
+        return {
+            CONF_ACTION_TIME: self._action_time,
+            CONF_MEDICATIONS: deepcopy(self._medications),
+        }
+
+    async def _persist(self) -> None:
+        """Save right away: the dialog can be closed with X at any time.
+
+        The reload creates/removes entities and reschedules the daily job.
+        """
+        if self.hass.config_entries.async_update_entry(self._entry, options=self._options()):
+            await self.hass.config_entries.async_reload(self._entry.entry_id)
+
     def _find(self, med_id: str | None) -> dict | None:
         return next((m for m in self._medications if m[CONF_MED_ID] == med_id), None)
 
@@ -296,6 +310,7 @@ class MedicReminderOptionsFlow(OptionsFlow):
     async def async_step_global_settings(self, user_input: dict[str, Any] | None = None):
         if user_input is not None:
             self._action_time = user_input[CONF_ACTION_TIME]
+            await self._persist()
             return await self.async_step_menu()
         schema = vol.Schema({
             vol.Required(CONF_ACTION_TIME, default=self._action_time): TimeSelector(),
@@ -305,10 +320,8 @@ class MedicReminderOptionsFlow(OptionsFlow):
     # ── Done ─────────────────────────────────────────────────────────────────
 
     async def async_step_done(self, user_input: dict[str, Any] | None = None):
-        return self.async_create_entry(data={
-            CONF_ACTION_TIME: self._action_time,
-            CONF_MEDICATIONS: self._medications,
-        })
+        # Everything is already saved by _persist(); this only ends the flow.
+        return self.async_create_entry(data=self._options())
 
     # ── Add medication ────────────────────────────────────────────────────────
 
@@ -355,6 +368,7 @@ class MedicReminderOptionsFlow(OptionsFlow):
     async def async_step_delete_execute(self, user_input: dict[str, Any] | None = None):
         self._medications = [m for m in self._medications if m[CONF_MED_ID] != self._delete_med_id]
         self._delete_med_id = None
+        await self._persist()
         return await self.async_step_menu()
 
     # ── Adjust stock ──────────────────────────────────────────────────────────
@@ -505,6 +519,7 @@ class MedicReminderOptionsFlow(OptionsFlow):
         if user_input is not None:
             self._new_med.update(user_input)
             self._save_medication()
+            await self._persist()
             return await self.async_step_menu()
 
         defaults = self._new_med
