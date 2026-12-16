@@ -28,8 +28,7 @@
           "edit_medication": "✏️ Medikament bearbeiten",
           "adjust_stock": "📦 Bestand anpassen",
           "delete_medication": "🗑️ Medikament löschen",
-          "global_settings": "⚙️ Globale Einstellungen",
-          "done": "✅ Schließen"
+          "global_settings": "⚙️ Globale Einstellungen"
         }
       },
       "global_settings": {

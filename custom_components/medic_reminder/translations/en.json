@@ -28,8 +28,7 @@
           "edit_medication": "✏️ Edit medication",
           "adjust_stock": "📦 Adjust stock",
           "delete_medication": "🗑️ Delete medication",
-          "global_settings": "⚙️ Global settings",
-          "done": "✅ Close"
+          "global_settings": "⚙️ Global settings"
         }
       },
       "global_settings": {

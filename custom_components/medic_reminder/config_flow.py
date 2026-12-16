@@ -61,7 +61,6 @@ _MENU_EDIT     = "edit_medication"
 _MENU_DELETE   = "delete_medication"
 _MENU_STOCK    = "adjust_stock"
 _MENU_SETTINGS = "global_settings"
-_MENU_DONE     = "done"
 
 _SECTION_INTAKE  = "intake"
 _SECTION_PACKAGE = "package"
@@ -297,7 +296,8 @@ class MedicReminderOptionsFlow(OptionsFlow):
         options = [_MENU_ADD]
         if self._medications:
             options += [_MENU_EDIT, _MENU_STOCK, _MENU_DELETE]
-        options += [_MENU_SETTINGS, _MENU_DONE]
+        # No "save" entry: every change is persisted as soon as it is confirmed.
+        options.append(_MENU_SETTINGS)
 
         return self.async_show_menu(
             step_id="menu",
@@ -316,12 +316,6 @@ class MedicReminderOptionsFlow(OptionsFlow):
             vol.Required(CONF_ACTION_TIME, default=self._action_time): TimeSelector(),
         })
         return self.async_show_form(step_id="global_settings", data_schema=schema)
-
-    # ── Done ─────────────────────────────────────────────────────────────────
-
-    async def async_step_done(self, user_input: dict[str, Any] | None = None):
-        # Everything is already saved by _persist(); this only ends the flow.
-        return self.async_create_entry(data=self._options())
 
     # ── Add medication ────────────────────────────────────────────────────────
 
@@ -424,6 +418,7 @@ class MedicReminderOptionsFlow(OptionsFlow):
             intake = data.pop(_SECTION_INTAKE)
             package = data.pop(_SECTION_PACKAGE)
             self._new_med.update({**data, **intake, **package})
+            await self._persist_if_editing()
             return await self.async_step_med_action()
 
         defaults = self._new_med
@@ -499,6 +494,7 @@ class MedicReminderOptionsFlow(OptionsFlow):
             if user_input.get(target_key):
                 self._new_med.update(user_input)
                 self._new_med[CONF_MED_ACTION_TYPE] = action_type
+                await self._persist_if_editing()
                 return await self.async_step_med_prenotify()
             errors[target_key] = f"required_for_{action_type}"
 
@@ -517,6 +513,8 @@ class MedicReminderOptionsFlow(OptionsFlow):
 
     async def async_step_med_prenotify(self, user_input: dict[str, Any] | None = None):
         if user_input is not None:
+            # A cleared optional field is missing from user_input.
+            self._new_med.pop(CONF_MED_PRE_NOTIFY_SERVICE, None)
             self._new_med.update(user_input)
             self._save_medication()
             await self._persist()
@@ -528,12 +526,28 @@ class MedicReminderOptionsFlow(OptionsFlow):
                 BooleanSelector(),
             vol.Required(CONF_MED_PRE_NOTIFY_DAYS, default=defaults.get(CONF_MED_PRE_NOTIFY_DAYS, DEFAULT_PRE_NOTIFY_DAYS)):
                 _number(1, 90, 1, _texts(self.hass)["days_unit"]),
-            vol.Optional(CONF_MED_PRE_NOTIFY_SERVICE, default=defaults.get(CONF_MED_PRE_NOTIFY_SERVICE, vol.UNDEFINED)):
+            # suggested_value instead of default, so the field can be cleared
+            vol.Optional(
+                CONF_MED_PRE_NOTIFY_SERVICE,
+                description={"suggested_value": defaults.get(CONF_MED_PRE_NOTIFY_SERVICE)},
+            ):
                 _notify_selector(self.hass, self._medications),
         })
         return self.async_show_form(step_id="med_prenotify", data_schema=schema)
 
     # ── Helpers ───────────────────────────────────────────────────────────────
+
+    async def _persist_if_editing(self) -> None:
+        """Save a confirmed step of an existing medication.
+
+        New medications have no id yet and are only saved once complete.
+        """
+        med_id = self._new_med.get(CONF_MED_ID)
+        for i, med in enumerate(self._medications):
+            if med[CONF_MED_ID] == med_id:
+                self._medications[i] = deepcopy(self._new_med)
+                await self._persist()
+                return
 
     def _save_medication(self) -> None:
         if CONF_MED_ID not in self._new_med:
